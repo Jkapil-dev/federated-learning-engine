@@ -11,6 +11,11 @@ from flwr.server.client_proxy import ClientProxy
 from typing import List, Tuple, Optional, Union, Dict
 import numpy as np
 
+def _calculate_norm(parameters):
+    if not parameters:
+        return 0.0
+    return float(np.sqrt(sum(np.sum(p**2) for p in parameters)))
+
 class FederatedCoordinator(fl.server.strategy.FedAvg):
     def __init__(self, initial_parameters: List[np.ndarray], *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -32,20 +37,49 @@ class FederatedCoordinator(fl.server.strategy.FedAvg):
         if not self.accept_failures and failures:
             return None, {}
 
+        print("\n" + "="*60)
+        print(f"FEDERATED ROUND {server_round}")
+        print("="*60)
+        
+        print("\n[SERVER]")
+        print(f"Received updates from {len(results)} clients")
+
         # Convert results to ndarrays (these are deltas) and weights
-        weights_results = [
-            (parameters_to_ndarrays(fit_res.parameters), fit_res.num_examples)
-            for _, fit_res in results
-        ]
+        weights_results = []
+        for i, (client_proxy, fit_res) in enumerate(results):
+            delta_ndarrays = parameters_to_ndarrays(fit_res.parameters)
+            delta_norm = _calculate_norm(delta_ndarrays)
+            print(f"Client {i+1} delta norm: {delta_norm:.6f}")
+            weights_results.append((delta_ndarrays, fit_res.num_examples))
+
+        total_examples = sum(num for _, num in weights_results)
+        print(f"\n[SERVER]")
+        print("Aggregating client updates")
+        print("Aggregation method: Weighted Federated Delta Aggregation")
+        print(f"Total examples: {total_examples}")
 
         # Calculate weighted delta: Σ (num_examples_i / total_examples) * delta_i
         weighted_delta = aggregate(weights_results)
+        agg_delta_norm = _calculate_norm(weighted_delta)
+        print(f"Aggregated delta norm: {agg_delta_norm:.6f}")
+
+        prev_global_norm = _calculate_norm(self.global_parameters)
 
         # Update global parameters: global_parameters = global_parameters + weighted_delta
         self.global_parameters = [
             global_param + delta_param 
             for global_param, delta_param in zip(self.global_parameters, weighted_delta)
         ]
+
+        new_global_norm = _calculate_norm(self.global_parameters)
+
+        print("\n[SERVER]")
+        print("Updating global parameters")
+        print(f"Previous global parameter norm: {prev_global_norm:.6f}")
+        print(f"New global parameter norm: {new_global_norm:.6f}")
+        print("\n" + "-"*60)
+        print(f"ROUND {server_round} AGGREGATION COMPLETE")
+        print("-"*60 + "\n")
 
         # Convert back to Parameters
         parameters_aggregated = ndarrays_to_parameters(self.global_parameters)

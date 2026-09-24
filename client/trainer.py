@@ -35,16 +35,55 @@ class ClientTrainer(abc.ABC):
         """
         pass
 
-class ToyTrainer(ClientTrainer):
-    """A minimal Toy Trainer implementation that replicates the previous behavior."""
+class TinyTextTrainer(ClientTrainer):
+    """A tiny text model trainer for demonstrating federated learning."""
+    def __init__(self, dataset):
+        from model.simple_model import TinyTextModel, WORD_TO_IDX
+        import torch
+        import torch.nn as nn
+        self.model = TinyTextModel()
+        self.dataset = dataset
+        self.criterion = nn.CrossEntropyLoss()
+        
+        # Convert dataset to tensors
+        self.x_data = torch.tensor([WORD_TO_IDX[inp] for inp, tgt in self.dataset], dtype=torch.long)
+        self.y_data = torch.tensor([WORD_TO_IDX[tgt] for inp, tgt in self.dataset], dtype=torch.long)
+
+    def _set_parameters(self, parameters):
+        import torch
+        params_dict = zip(self.model.state_dict().keys(), parameters)
+        state_dict = {k: torch.tensor(v) for k, v in params_dict}
+        self.model.load_state_dict(state_dict, strict=True)
+
+    def _get_parameters(self):
+        return [val.detach().cpu().numpy() for _, val in self.model.state_dict().items()]
+
     def train(
         self, parameters: List[np.ndarray], config: Dict[str, Any]
     ) -> Tuple[List[np.ndarray], int, Dict[str, Any]]:
-        print("CLIENT TRAINING")
-        updated = [p + np.random.rand(*p.shape) for p in parameters]
-        return updated, 1, {}
+        import torch
+        self._set_parameters(parameters)
+        optimizer = torch.optim.SGD(self.model.parameters(), lr=0.5)
+
+        self.model.train()
+        for _ in range(10): # Train for 10 epochs
+            optimizer.zero_grad()
+            outputs = self.model(self.x_data)
+            loss = self.criterion(outputs, self.y_data)
+            loss.backward()
+            optimizer.step()
+
+        metrics = {"loss": float(loss.item())}
+        return self._get_parameters(), len(self.dataset), metrics
 
     def evaluate(
         self, parameters: List[np.ndarray], config: Dict[str, Any]
     ) -> Tuple[float, int, Dict[str, Any]]:
-        return 0.0, 1, {}
+        import torch
+        self._set_parameters(parameters)
+        self.model.eval()
+        with torch.no_grad():
+            outputs = self.model(self.x_data)
+            loss = self.criterion(outputs, self.y_data)
+        metrics = {"accuracy": float((outputs.argmax(dim=-1) == self.y_data).float().mean())}
+        return float(loss.item()), len(self.dataset), metrics
