@@ -193,7 +193,7 @@ python -m experiments.run_experiment \
 - `--local-epochs` (default `10`): Positive integer propagated to `ClientTrainer.train(parameters, config)`.
 - `--learning-rate` (default `0.5`): Positive finite float propagated to `ClientTrainer.train(parameters, config)`.
 - `--experiment-id` (default `"exp_001"`): Unique run identifier (`[A-Za-z0-9._-]+`). Reusing an existing ID fails instead of overwriting.
-- `--output-dir` (default `"outputs"`): Base directory containing `<experiment_id>/resolved_config.toml` and `<experiment_id>/flower_run.log`.
+- `--output-dir` (default `"outputs"`): Base directory containing `<experiment_id>/resolved_config.toml`, `<experiment_id>/flower_run.log`, `<experiment_id>/telemetry/events.jsonl`, and `<experiment_id>/telemetry/summary.json`.
 - `--mode` (default `"synthetic"`): Execution mode.
 
 For Member 2 integration, implement `ClientTrainer` and pass a `TrainerFactory` to `build_client_fn(trainer_factory=...)` in [`client/client_app.py`](client/client_app.py). See [`docs/member1_experiment_runner.md`](docs/member1_experiment_runner.md) for full details.

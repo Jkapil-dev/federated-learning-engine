@@ -144,16 +144,20 @@ class ExperimentConfig:
         """Return comma-separated client dataset sizes for Flower run_config."""
         return ",".join(str(size) for size in self.client_dataset_sizes)
 
-    def to_run_config(self) -> Dict[str, Any]:
+    def to_run_config(
+        self, telemetry_dir: Optional[Union[str, Path]] = None
+    ) -> Dict[str, Any]:
         """Return Flower run_config key-value mapping matching pyproject.toml."""
         return {
             "num-server-rounds": self.num_rounds,
+            "num-clients": self.num_clients,
             "seed": self.seed,
             "client-dataset-sizes": self.client_dataset_sizes_str,
             "local-epochs": self.local_epochs,
             "learning-rate": self.learning_rate,
             "mode": self.mode,
             "experiment-id": self.experiment_id,
+            "telemetry-dir": str(Path(telemetry_dir).resolve()) if telemetry_dir else "",
         }
 
     def to_toml(self) -> str:
@@ -187,3 +191,5 @@ class ExperimentResult:
     stdout: str
     stderr: str
     error_message: Optional[str] = None
+    events_path: Optional[Path] = None
+    summary_path: Optional[Path] = None

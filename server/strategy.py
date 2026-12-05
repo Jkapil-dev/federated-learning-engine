@@ -1,4 +1,4 @@
-from typing import Dict, List, Optional, Tuple, Union
+from typing import Any, Dict, List, Optional, Tuple, Union
 
 import flwr as fl
 import numpy as np
@@ -24,10 +24,22 @@ def _calculate_norm(parameters: List[np.ndarray]) -> float:
 
 
 class FederatedCoordinator(fl.server.strategy.FedAvg):
-    def __init__(self, initial_parameters: List[np.ndarray], *args, **kwargs):
+    def __init__(
+        self,
+        initial_parameters: List[np.ndarray],
+        *args,
+        telemetry_recorder: Optional[Any] = None,
+        **kwargs,
+    ):
         super().__init__(*args, **kwargs)
         self.global_parameters = [np.array(p, copy=True) for p in initial_parameters]
         self.initial_parameters = ndarrays_to_parameters(self.global_parameters)
+        self.telemetry_recorder = telemetry_recorder
+
+    def configure_fit(self, server_round: int, parameters: Parameters, client_manager):
+        if self.telemetry_recorder is not None:
+            self.telemetry_recorder.start_round(server_round)
+        return super().configure_fit(server_round, parameters, client_manager)
 
     def aggregate_fit(
         self,
@@ -46,11 +58,21 @@ class FederatedCoordinator(fl.server.strategy.FedAvg):
         for rejected in validation.rejected_updates:
             print(f"[VALIDATION] Rejected {rejected.client_id}: {rejected.reason}")
 
+        trainable_params = sum(int(p.size) for p in self.global_parameters)
+
         if validation.should_abort:
             print(
                 f"[VALIDATION] Aborting round {server_round}: "
                 f"{validation.abort_reason}"
             )
+            if self.telemetry_recorder is not None:
+                self.telemetry_recorder.record_fit_aborted(
+                    server_round=server_round,
+                    clients_completed=len(validation.valid_updates),
+                    clients_failed=len(failures) + len(validation.rejected_updates),
+                    trainable_parameters=trainable_params,
+                    error_message=validation.abort_reason or "Aggregation aborted.",
+                )
             return None, {}
 
         print("\n" + "=" * 60)
@@ -92,6 +114,14 @@ class FederatedCoordinator(fl.server.strategy.FedAvg):
             print(
                 f"[VALIDATION] Aborting round {server_round} before commit: {exc}"
             )
+            if self.telemetry_recorder is not None:
+                self.telemetry_recorder.record_fit_aborted(
+                    server_round=server_round,
+                    clients_completed=len(validation.valid_updates),
+                    clients_failed=len(failures) + len(validation.rejected_updates),
+                    trainable_parameters=trainable_params,
+                    error_message=str(exc),
+                )
             return None, {}
 
         # Commit only after weighted aggregation and candidate validation succeed.
@@ -110,19 +140,42 @@ class FederatedCoordinator(fl.server.strategy.FedAvg):
 
         parameters_aggregated = ndarrays_to_parameters(self.global_parameters)
 
+        valid_cids = {update.client_id for update in validation.valid_updates}
+        valid_fit_metrics = [
+            (res.num_examples, res.metrics)
+            for idx, (proxy, res) in enumerate(results)
+            if (getattr(proxy, "cid", None) or f"client_{idx + 1}") in valid_cids
+        ]
+
+        if self.telemetry_recorder is not None:
+            self.telemetry_recorder.record_fit_success(
+                server_round=server_round,
+                clients_completed=len(validation.valid_updates),
+                clients_failed=len(failures) + len(validation.rejected_updates),
+                trainable_parameters=trainable_params,
+                valid_fit_metrics=valid_fit_metrics,
+            )
+
         metrics_aggregated: Dict[str, Scalar] = {}
         if self.fit_metrics_aggregation_fn:
-            valid_cids = {update.client_id for update in validation.valid_updates}
-            fit_metrics = [
-                (res.num_examples, res.metrics)
-                for idx, (proxy, res) in enumerate(results)
-                if (getattr(proxy, "cid", None) or f"client_{idx + 1}") in valid_cids
-            ]
-            metrics_aggregated = self.fit_metrics_aggregation_fn(fit_metrics)
+            metrics_aggregated = self.fit_metrics_aggregation_fn(valid_fit_metrics)
         elif server_round == 1:
             print("WARNING : No fit_metrics_aggregation_fn provided")
 
         return parameters_aggregated, metrics_aggregated
+
+    def aggregate_evaluate(self, server_round: int, results, failures):
+        loss_aggregated, metrics_aggregated = super().aggregate_evaluate(
+            server_round, results, failures
+        )
+        if self.telemetry_recorder is not None:
+            eval_metrics = [(res.num_examples, res.metrics) for _, res in results]
+            self.telemetry_recorder.record_evaluate_result(
+                server_round=server_round,
+                validation_loss=loss_aggregated,
+                eval_metrics=eval_metrics,
+            )
+        return loss_aggregated, metrics_aggregated
 
 
 def create_strategy(initial_parameters, **kwargs):

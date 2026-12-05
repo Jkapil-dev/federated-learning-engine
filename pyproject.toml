@@ -30,12 +30,14 @@ clientapp = "client.client_app:app"
 
 [tool.flwr.app.config]
 num-server-rounds = 3
+num-clients = 2
 seed = 42
 client-dataset-sizes = "2,4"
 local-epochs = 10
 learning-rate = 0.5
 mode = "synthetic"
 experiment-id = "default"
+telemetry-dir = ""
 
 
 #######################################################################

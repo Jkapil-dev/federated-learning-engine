@@ -7,6 +7,12 @@ import sys
 from typing import Callable, Dict, List, Mapping, Optional, Union
 
 from experiments.config import ExperimentConfig, ExperimentResult
+from experiments.telemetry import (
+    build_round_event,
+    read_jsonl_events,
+    write_jsonl_event,
+    write_run_summary,
+)
 
 DEFAULT_PROJECT_ROOT = Path(__file__).resolve().parent.parent
 
@@ -37,10 +43,11 @@ def build_flower_command(
     config: ExperimentConfig,
     project_root: Union[str, Path] = DEFAULT_PROJECT_ROOT,
     flwr_executable: Optional[str] = None,
+    telemetry_dir: Optional[Union[str, Path]] = None,
 ) -> List[str]:
     """Construct the modern `flwr run` CLI command for an experiment configuration."""
     flwr_bin = flwr_executable or resolve_flwr_executable()
-    run_cfg = config.to_run_config()
+    run_cfg = config.to_run_config(telemetry_dir=telemetry_dir)
     run_cfg_str = " ".join(
         f'{key}="{value}"' if isinstance(value, str) else f"{key}={value}"
         for key, value in run_cfg.items()
@@ -83,10 +90,16 @@ def run_experiment(
     resolved_config_path = exp_dir / "resolved_config.toml"
     resolved_config_path.write_text(config.to_toml(), encoding="utf-8")
 
+    telemetry_dir = exp_dir / "telemetry"
+    telemetry_dir.mkdir(parents=True, exist_ok=True)
+    events_path = telemetry_dir / "events.jsonl"
+    summary_path = telemetry_dir / "summary.json"
+
     command = build_flower_command(
         config=config,
         project_root=root,
         flwr_executable=flwr_executable,
+        telemetry_dir=telemetry_dir,
     )
     env = build_subprocess_env()
     exec_fn = runner_fn or subprocess.run
@@ -122,6 +135,34 @@ def run_experiment(
     success = returncode == 0
     error_message = None if success else f"Flower run failed with exit code {returncode}."
 
+    events = read_jsonl_events(events_path)
+    if not success and not any(e.get("status") == "failed" for e in events):
+        failure_event = build_round_event(
+            run_id=config.experiment_id,
+            round_num=len(events),
+            total_rounds=config.num_rounds,
+            clients_expected=config.num_clients,
+            clients_completed=0,
+            clients_failed=config.num_clients,
+            status="failed",
+            event_type="run_failed",
+            model="TinyTextModel" if config.mode == "synthetic" else None,
+            training_method="synthetic_sgd" if config.mode == "synthetic" else None,
+            aggregate_error=error_message,
+        )
+        write_jsonl_event(events_path, failure_event)
+        events = read_jsonl_events(events_path)
+
+    write_run_summary(
+        summary_path,
+        run_id=config.experiment_id,
+        status="completed" if success else "failed",
+        total_rounds=config.num_rounds,
+        clients_expected=config.num_clients,
+        events=events,
+        error_message=error_message,
+    )
+
     return ExperimentResult(
         experiment_id=config.experiment_id,
         output_dir=exp_dir,
@@ -133,4 +174,6 @@ def run_experiment(
         stdout=stdout,
         stderr=stderr,
         error_message=error_message,
+        events_path=events_path,
+        summary_path=summary_path,
     )
