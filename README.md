@@ -155,12 +155,45 @@ python -m pytest tests/test_llm_trainer.py -v
 ## Component Status
 
 ### Implemented & Verified
-- **ServerApp & Strategy** ([`server/server_app.py`](server/server_app.py), [`server/strategy.py`](server/strategy.py)): `FederatedCoordinator` extends `FedAvg` with weighted federated delta aggregation and global parameter updates.
-- **ClientApp & Client** ([`client/client_app.py`](client/client_app.py), [`client/federated_client.py`](client/federated_client.py)): `FederatedClient` delegates local training via `ClientTrainer` and returns parameter deltas (`local - global`).
-- **Demonstration Model & Trainer** ([`model/simple_model.py`](model/simple_model.py), [`client/trainer.py`](client/trainer.py)): `TinyTextModel` and `TinyTextTrainer` execute end-to-end training and evaluation across federated rounds.
+- **Experiment Runner & Config** ([`experiments/config.py`](experiments/config.py), [`experiments/runner.py`](experiments/runner.py), [`experiments/run_experiment.py`](experiments/run_experiment.py)): Validated configuration for 2–5 clients, unequal dataset sizes, local training settings, deterministic seeding, and per-experiment output directories (`resolved_config.toml`, `flower_run.log`).
+- **ServerApp & Strategy** ([`server/server_app.py`](server/server_app.py), [`server/strategy.py`](server/strategy.py)): `FederatedCoordinator` extends `FedAvg` with weighted federated delta aggregation, global parameter updates, and `on_fit_config_fn` propagation.
+- **ClientApp & Client** ([`client/client_app.py`](client/client_app.py), [`client/federated_client.py`](client/federated_client.py)): Partition-aware `ClientApp` (`context.node_config["partition-id"]`) with `FederatedClient` delta calculation (`local - global`).
+- **Demonstration Model & Trainer** ([`model/simple_model.py`](model/simple_model.py), [`client/trainer.py`](client/trainer.py)): `TinyTextModel` and `TinyTextTrainer` with configurable `local_epochs` and `learning_rate`, plus `TrainerFactory` injection for Member 2.
 - **LoRA Parameter Management** ([`client/llm_trainer.py`](client/llm_trainer.py)): `LLMTrainer` initializes Hugging Face `transformers` + `peft` LoRA adapters and converts LoRA parameters to/from NumPy arrays.
 
 ### Placeholders & Upcoming Work
 - **LLM Training / Evaluation**: `LLMTrainer.train()` and `LLMTrainer.evaluate()` in [`client/llm_trainer.py`](client/llm_trainer.py) are currently stubs returning zero examples and unchanged parameters.
 - **Placeholder Directories**: `config/`, `data/`, and `utils/` are currently empty.
-- **Remaining Member 1 Modules**: Experiment runner, aggregation validation, structured JSON/JSONL telemetry, and reliability hardening are planned for Tasks 2–5.
+- **Remaining Member 1 Modules**: Aggregation tensor validation (Task 3), structured JSON/JSONL telemetry (Task 4), and reliability hardening (Task 5).
+
+---
+
+## Configurable Experiment Runner
+
+Use the experiment runner to launch reproducible 2–5 client federated experiments without editing `pyproject.toml`:
+
+```bash
+python -m experiments.run_experiment \
+    --clients 2 \
+    --rounds 1 \
+    --seed 42 \
+    --client-dataset-sizes 2,6 \
+    --local-epochs 3 \
+    --learning-rate 0.1 \
+    --experiment-id smoke_2clients \
+    --output-dir outputs \
+    --mode synthetic
+```
+
+### Supported Options & Defaults
+- `--clients` (default `2`): Integer from `2` to `5`, passed via `--federation-config=num-supernodes=N`.
+- `--rounds` (default `3`): Positive integer for `num-server-rounds`.
+- `--seed` (default `42`): Non-negative integer used to seed Python, NumPy, PyTorch, and per-client synthetic data generation (`derive_client_seed(seed, partition_id)`).
+- `--client-dataset-sizes` (default `"2,4"`): Comma-separated positive integers; length must match `--clients`.
+- `--local-epochs` (default `10`): Positive integer propagated to `ClientTrainer.train(parameters, config)`.
+- `--learning-rate` (default `0.5`): Positive finite float propagated to `ClientTrainer.train(parameters, config)`.
+- `--experiment-id` (default `"exp_001"`): Unique run identifier (`[A-Za-z0-9._-]+`). Reusing an existing ID fails instead of overwriting.
+- `--output-dir` (default `"outputs"`): Base directory containing `<experiment_id>/resolved_config.toml` and `<experiment_id>/flower_run.log`.
+- `--mode` (default `"synthetic"`): Execution mode.
+
+For Member 2 integration, implement `ClientTrainer` and pass a `TrainerFactory` to `build_client_fn(trainer_factory=...)` in [`client/client_app.py`](client/client_app.py). See [`docs/member1_experiment_runner.md`](docs/member1_experiment_runner.md) for full details.

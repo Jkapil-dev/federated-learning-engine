@@ -1,5 +1,5 @@
 import abc
-from typing import List, Tuple, Dict, Any
+from typing import Any, Callable, Dict, List, Mapping, Tuple
 import numpy as np
 
 class ClientTrainer(abc.ABC):
@@ -62,18 +62,30 @@ class TinyTextTrainer(ClientTrainer):
         self, parameters: List[np.ndarray], config: Dict[str, Any]
     ) -> Tuple[List[np.ndarray], int, Dict[str, Any]]:
         import torch
+
+        local_epochs = int(config.get("local_epochs", config.get("local-epochs", 10)))
+        learning_rate = float(config.get("learning_rate", config.get("learning-rate", 0.5)))
+        if local_epochs <= 0:
+            raise ValueError(f"local_epochs must be positive, got {local_epochs}.")
+        if learning_rate <= 0.0:
+            raise ValueError(f"learning_rate must be positive, got {learning_rate}.")
+
         self._set_parameters(parameters)
-        optimizer = torch.optim.SGD(self.model.parameters(), lr=0.5)
+        optimizer = torch.optim.SGD(self.model.parameters(), lr=learning_rate)
 
         self.model.train()
-        for _ in range(10): # Train for 10 epochs
+        for _ in range(local_epochs):
             optimizer.zero_grad()
             outputs = self.model(self.x_data)
             loss = self.criterion(outputs, self.y_data)
             loss.backward()
             optimizer.step()
 
-        metrics = {"loss": float(loss.item())}
+        metrics = {
+            "loss": float(loss.item()),
+            "local_epochs": local_epochs,
+            "learning_rate": learning_rate,
+        }
         return self._get_parameters(), len(self.dataset), metrics
 
     def evaluate(
@@ -87,3 +99,17 @@ class TinyTextTrainer(ClientTrainer):
             loss = self.criterion(outputs, self.y_data)
         metrics = {"accuracy": float((outputs.argmax(dim=-1) == self.y_data).float().mean())}
         return float(loss.item()), len(self.dataset), metrics
+
+
+TrainerFactory = Callable[[str, Any, Mapping[str, Any]], ClientTrainer]
+
+
+def default_trainer_factory(
+    mode: str,
+    dataset: Any,
+    run_config: Mapping[str, Any],
+) -> ClientTrainer:
+    """Create the default ClientTrainer for the requested execution mode."""
+    if mode == "synthetic":
+        return TinyTextTrainer(dataset=dataset)
+    raise ValueError(f"Unsupported trainer mode: {mode!r}.")

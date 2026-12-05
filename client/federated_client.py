@@ -39,6 +39,7 @@ class FederatedClient(fl.client.NumPyClient):
         print(f"Local parameter norm: {after_norm:.6f}")
         print(f"Delta norm: {delta_norm:.6f}")
         print(f"Number of examples: {num_examples}")
+        print(f"Fit metrics: {metrics}")
 
         # 3. Future Member 3 privacy processing on delta can happen here
         

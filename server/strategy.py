@@ -94,5 +94,5 @@ class FederatedCoordinator(fl.server.strategy.FedAvg):
 
         return parameters_aggregated, metrics_aggregated
 
-def create_strategy(initial_parameters):
-    return FederatedCoordinator(initial_parameters=initial_parameters)
+def create_strategy(initial_parameters, **kwargs):
+    return FederatedCoordinator(initial_parameters=initial_parameters, **kwargs)
