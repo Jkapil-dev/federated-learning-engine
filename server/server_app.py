@@ -5,7 +5,7 @@ from flwr.common import Context, Scalar
 from flwr.server import ServerApp, ServerAppComponents, ServerConfig
 
 from experiments.data import set_global_seed
-from experiments.telemetry import RoundTelemetryRecorder
+from experiments.telemetry import RoundTelemetryRecorder, resolve_data_source
 from model.simple_model import initial_parameters
 from server.strategy import create_strategy
 
@@ -29,9 +29,10 @@ def server_fn(context: Context):
             run_id=experiment_id,
             total_rounds=num_rounds,
             clients_expected=num_clients,
+            data_source=resolve_data_source(mode),
             model="TinyTextModel" if mode == "synthetic" else None,
             training_method="synthetic_sgd" if mode == "synthetic" else None,
-            execution_mode="flower_simulation",
+            execution_mode="in_process_simulation",
         )
 
     def on_fit_config(server_round: int) -> Dict[str, Scalar]:

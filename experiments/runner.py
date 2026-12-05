@@ -8,8 +8,10 @@ from typing import Callable, Dict, List, Mapping, Optional, Union
 
 from experiments.config import ExperimentConfig, ExperimentResult
 from experiments.telemetry import (
+    DEFAULT_EXECUTION_MODE,
     build_round_event,
     read_jsonl_events,
+    resolve_data_source,
     write_jsonl_event,
     write_run_summary,
 )
@@ -146,8 +148,10 @@ def run_experiment(
             clients_failed=config.num_clients,
             status="failed",
             event_type="run_failed",
+            data_source=resolve_data_source(config.mode),
             model="TinyTextModel" if config.mode == "synthetic" else None,
             training_method="synthetic_sgd" if config.mode == "synthetic" else None,
+            execution_mode=DEFAULT_EXECUTION_MODE,
             aggregate_error=error_message,
         )
         write_jsonl_event(events_path, failure_event)

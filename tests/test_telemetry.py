@@ -7,6 +7,7 @@ import pytest
 from experiments.config import ExperimentConfig
 from experiments.runner import run_experiment
 from experiments.telemetry import (
+    DEFAULT_EXECUTION_MODE,
     REQUIRED_CONFIGURATION_FIELDS,
     REQUIRED_METRICS_FIELDS,
     REQUIRED_TOP_LEVEL_FIELDS,
@@ -15,6 +16,7 @@ from experiments.telemetry import (
     build_round_event,
     compute_compression_metrics,
     read_jsonl_events,
+    resolve_data_source,
     validate_event,
     write_jsonl_event,
     write_run_summary,
@@ -262,3 +264,36 @@ def test_runner_creates_telemetry_dir_and_records_failed_run(tmp_path):
     summary = json.loads(result.summary_path.read_text(encoding="utf-8"))
     assert summary["status"] == "failed"
     assert summary["failed_rounds"] == 1
+    assert events[0]["data_source"] == "synthetic"
+    assert events[0]["execution_mode"] == "in_process_simulation"
+
+
+def test_data_source_and_execution_mode_contract(tmp_path):
+    assert resolve_data_source("synthetic") == "synthetic"
+    assert resolve_data_source("recorded") == "recorded"
+    assert DEFAULT_EXECUTION_MODE == "in_process_simulation"
+
+    events_path = tmp_path / "events.jsonl"
+    recorder = RoundTelemetryRecorder(
+        events_path,
+        run_id="contract_check",
+        total_rounds=1,
+        clients_expected=2,
+        data_source=resolve_data_source("synthetic"),
+    )
+    recorder.record_fit_success(
+        server_round=1,
+        clients_completed=2,
+        clients_failed=0,
+        trainable_parameters=153,
+        valid_fit_metrics=[(2, {"loss": 1.0})],
+    )
+    recorder.record_evaluate_result(
+        server_round=1,
+        validation_loss=1.1,
+        eval_metrics=[],
+    )
+    events = read_jsonl_events(events_path)
+    assert len(events) == 1
+    assert events[0]["data_source"] == "synthetic"
+    assert events[0]["execution_mode"] == "in_process_simulation"

@@ -7,6 +7,12 @@ import time
 from typing import Any, Dict, List, Mapping, Optional, Sequence, Tuple, Union
 
 SCHEMA_VERSION = "1.0"
+DEFAULT_EXECUTION_MODE = "in_process_simulation"
+
+
+def resolve_data_source(mode: str) -> str:
+    """Map experiment execution mode to dashboard data_source ('synthetic' or 'recorded')."""
+    return "synthetic" if mode == "synthetic" else "recorded"
 
 REQUIRED_TOP_LEVEL_FIELDS = (
     "schema_version",
@@ -206,7 +212,7 @@ def build_round_event(
     data_source: str = "recorded",
     model: Optional[str] = None,
     training_method: Optional[str] = None,
-    execution_mode: str = "flower_simulation",
+    execution_mode: str = DEFAULT_EXECUTION_MODE,
     trainable_parameters: Optional[int] = None,
     training_loss: Optional[float] = None,
     validation_loss: Optional[float] = None,
@@ -394,14 +400,16 @@ class RoundTelemetryRecorder:
         run_id: str,
         total_rounds: int,
         clients_expected: int,
+        data_source: str = "recorded",
         model: Optional[str] = None,
         training_method: Optional[str] = None,
-        execution_mode: str = "flower_simulation",
+        execution_mode: str = DEFAULT_EXECUTION_MODE,
     ):
         self.events_path = Path(events_path)
         self.run_id = run_id
         self.total_rounds = total_rounds
         self.clients_expected = clients_expected
+        self.data_source = data_source
         self.model = model
         self.training_method = training_method
         self.execution_mode = execution_mode
@@ -437,6 +445,7 @@ class RoundTelemetryRecorder:
                 clients_failed=clients_failed,
                 status="failed",
                 event_type="round_failed",
+                data_source=self.data_source,
                 model=self.model,
                 training_method=self.training_method,
                 execution_mode=self.execution_mode,
@@ -504,6 +513,7 @@ class RoundTelemetryRecorder:
                 clients_failed=pending["clients_failed"],
                 status="completed",
                 event_type="round_completed",
+                data_source=self.data_source,
                 model=self.model,
                 training_method=self.training_method,
                 execution_mode=self.execution_mode,
