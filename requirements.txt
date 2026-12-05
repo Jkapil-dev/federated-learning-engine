@@ -10,7 +10,7 @@ charset-normalizer==3.4.9
 click==8.4.2
 cryptography==46.0.7
 fastapi==0.138.2
--e git+https://github.com/Jkapil-dev/federated-learning-engine.git@7a9e0eb550dbb08d450b9e8970d82d9003332d65#egg=federated_rlhf
+-e .
 filelock==3.32.2
 flwr==1.33.0
 fsspec==2026.7.0

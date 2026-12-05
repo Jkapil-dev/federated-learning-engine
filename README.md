@@ -7,24 +7,28 @@ A federated learning framework built on [Flower (flwr)](https://flower.ai/) desi
 ## Architecture Overview
 
 ```
-federated-rlhf/
+federated-learning-engine/
 ├── client/                     # Federated client implementation & training
 │   ├── client_app.py           # Flower ClientApp definition
 │   ├── federated_client.py     # Parameter delta computation & fit/evaluate hooks
-│   ├── trainer.py              # Base ClientTrainer and ToyTrainer
-│   └── llm_trainer.py          # PEFT/LoRA Causal LM trainer (Transformers)
+│   ├── trainer.py              # Base ClientTrainer and TinyTextTrainer
+│   └── llm_trainer.py          # PEFT/LoRA Causal LM trainer (train/evaluate are stubs)
 ├── server/                     # Federated server implementation & strategy
 │   ├── server_app.py           # Flower ServerApp definition
 │   └── strategy.py             # Custom FederatedCoordinator strategy
 ├── model/                      # Model definitions & weight initialization
 │   └── simple_model.py
-├── simulation/                 # Local simulation runner
+├── simulation/                 # Legacy simulation runner (deprecated API)
 │   └── run_simulation.py
 ├── tests/                      # Unit & integration test suite
 │   ├── test_client.py
 │   ├── test_coordinator.py
 │   └── test_llm_trainer.py
-└── pyproject.toml              # Flower app config & package specs
+├── config/                     # Placeholder for experiment configurations
+├── data/                       # Placeholder for datasets
+├── utils/                      # Placeholder for shared utilities
+├── pyproject.toml              # Flower app config & package specs
+└── requirements.txt            # Frozen environment dependencies
 ```
 
 ---
@@ -42,7 +46,7 @@ federated-rlhf/
 ### Step 1: Clone the Repository
 ```bash
 git clone https://github.com/Jkapil-dev/federated-learning-engine.git
-cd federated-learning-engine/federated-rlhf
+cd federated-learning-engine
 ```
 
 ### Step 2: Create and Activate a Virtual Environment
@@ -84,43 +88,29 @@ pip install -r requirements.txt
 
 ## Running the Project
 
-You can run the project in multiple ways depending on your use case:
+### Canonical Launch: Flower CLI (`flwr run`)
 
-### Option A: Local Simulation (Quickest & Recommended)
-
-Run the multi-client federated training simulation using Flower VCE (Virtual Client Engine):
+Run the Flower application in local simulation mode (verified with `flwr 1.33.0`):
 
 ```bash
-python simulation/run_simulation.py
-```
-
-This will:
-1. Spin up a local Ray actor pool.
-2. Initialize global model parameters.
-3. Coordinate multiple virtual clients over specified federated rounds.
-4. Compute parameter updates, aggregate them via the custom `FederatedCoordinator` strategy, and print the evaluation loss history.
-
----
-
-### Option B: Using Flower CLI (`flwr run`)
-
-To run as a native Flower App (Flower 1.13+ / 1.33+):
-
-```bash
-# Run local app in simulation mode or against a local SuperLink
 flwr run . --stream
 ```
 
-To adjust the number of training rounds or configurations on the fly:
+To override the number of federated rounds on the fly:
 ```bash
 flwr run . --run-config num-server-rounds=5 --stream
 ```
 
+> **Note:** On environments with an HTTP proxy configured (`HTTP_PROXY`/`HTTPS_PROXY`), ensure loopback addresses bypass the proxy so local gRPC connections to SuperLink succeed:
+> ```bash
+> NO_PROXY=127.0.0.1,localhost no_proxy=127.0.0.1,localhost flwr run . --stream
+> ```
+
 ---
 
-### Option C: Distributed Deployment (SuperLink + SuperNodes)
+### Distributed Deployment (SuperLink + SuperNodes)
 
-For a real multi-machine or multi-process setup across different nodes:
+For a multi-machine or multi-process setup across different nodes:
 
 1. **Start the SuperLink (Federation Coordinator):**
    ```bash
@@ -139,12 +129,18 @@ For a real multi-machine or multi-process setup across different nodes:
 
 ---
 
+### Legacy Simulation Script (Deprecated)
+
+`simulation/run_simulation.py` uses `flwr.simulation.start_simulation()`, which is deprecated in modern Flower (`flwr >= 1.13`). It is preserved only as a historical development artifact; use `flwr run . --stream` for all new runs.
+
+---
+
 ## Running Tests
 
-To verify that the client trainer, coordinator aggregation logic, and LoRA integration are working correctly:
+To run the full test suite (verified passing with `pytest`):
 
 ```bash
-pytest tests/ -v
+python -m pytest tests/ -v
 ```
 
 Or run individual test modules directly:
@@ -156,8 +152,15 @@ python -m pytest tests/test_llm_trainer.py -v
 
 ---
 
-## Customizing Trainers & Models
+## Component Status
 
-- **Toy Trainer**: Found in [`client/trainer.py`](client/trainer.py), useful for lightweight debugging without requiring a GPU.
-- **LLM / LoRA Trainer**: Found in [`client/llm_trainer.py`](client/llm_trainer.py), leverages HuggingFace `transformers` and `peft` to fine-tune causal language models using LoRA adapters.
-- **Aggregation Strategy**: Found in [`server/strategy.py`](server/strategy.py), implements weighted federated delta aggregation.
+### Implemented & Verified
+- **ServerApp & Strategy** ([`server/server_app.py`](server/server_app.py), [`server/strategy.py`](server/strategy.py)): `FederatedCoordinator` extends `FedAvg` with weighted federated delta aggregation and global parameter updates.
+- **ClientApp & Client** ([`client/client_app.py`](client/client_app.py), [`client/federated_client.py`](client/federated_client.py)): `FederatedClient` delegates local training via `ClientTrainer` and returns parameter deltas (`local - global`).
+- **Demonstration Model & Trainer** ([`model/simple_model.py`](model/simple_model.py), [`client/trainer.py`](client/trainer.py)): `TinyTextModel` and `TinyTextTrainer` execute end-to-end training and evaluation across federated rounds.
+- **LoRA Parameter Management** ([`client/llm_trainer.py`](client/llm_trainer.py)): `LLMTrainer` initializes Hugging Face `transformers` + `peft` LoRA adapters and converts LoRA parameters to/from NumPy arrays.
+
+### Placeholders & Upcoming Work
+- **LLM Training / Evaluation**: `LLMTrainer.train()` and `LLMTrainer.evaluate()` in [`client/llm_trainer.py`](client/llm_trainer.py) are currently stubs returning zero examples and unchanged parameters.
+- **Placeholder Directories**: `config/`, `data/`, and `utils/` are currently empty.
+- **Remaining Member 1 Modules**: Experiment runner, aggregation validation, structured JSON/JSONL telemetry, and reliability hardening are planned for Tasks 2–5.
